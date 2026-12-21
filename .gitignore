@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local configuration and signing keys
+.env.*
+!.env.example
+*.pem
+*.key
