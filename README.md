@@ -18,6 +18,23 @@ Tomato Live is a food delivery API for dispatching riders and tracking orders. W
 | Tracking | Server-sent events for location, order status and ETA |
 | Support | Order lookup through authorized tool calls and delay classification for operations |
 
+## Architecture
+
+Tomato Live will use a **modular monolith**. FastAPI and Celery will run as separate processes from one Python codebase. They can share business rules and scale separately while shipping together.
+
+When a restaurant marks an order ready, FastAPI will save the order change and a dispatch request in one PostgreSQL transaction. A Celery worker will use Redis GEO to find nearby riders. When a rider accepts, PostgreSQL will enforce the assignment rules even if two requests arrive together.
+
+### Planned code layout
+
+| Path | Responsibility |
+| --- | --- |
+| `app/modules/` | Group each feature’s routes, business rules, models and queries together. Start with authentication and users. |
+| `app/api/` | Register routers and translate application errors into consistent HTTP responses. |
+| `app/core/` | Configure settings, logging and common errors. |
+| `app/infrastructure/` | Configure PostgreSQL connections, Redis clients and Celery. |
+
+[ADR-001](ARCHITECTURE.md#adr-001) explains why we chose these boundaries, what they cost and when to reconsider them.
+
 ## Development
 
 ```bash
@@ -42,3 +59,4 @@ This revision contains documentation only. Installation commands, an environment
 | Stage | Assistance |
 | --- | --- |
 | Project setup | ChatGPT helped analyze the brief, compare storage and queue options, and draft the initial documentation. |
+| Architecture | ChatGPT helped compare module layouts and document the decision and trade-offs in ADR-001. |

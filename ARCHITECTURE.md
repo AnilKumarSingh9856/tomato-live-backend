@@ -1,6 +1,50 @@
 # Tomato Live architecture
 
-**Proposed design** — One Python codebase with separate API and worker processes. No performance or reliability results are available yet.
+## ADR-001
+
+**Adopt a modular monolith with feature modules and shared infrastructure**
+
+**Accepted on 22 December 2026** · Implementation planned. No load or reliability tests have run yet.
+
+### Context
+
+A single developer is building a delivery backend for one city. The brief describes 50,000 orders per day and an evaluation run of 300 orders in two minutes with 100 riders. These are workload targets. Daily volume alone cannot tell us peak traffic or database contention.
+
+The hardest decision happens when a rider accepts an offer. The order must still be available, the offer must still be valid and the rider must have capacity. Two requests can compete for the same order or the last slot on the same rider. Those checks and writes need one transaction. Finding a nearby rider, by contrast, can happen asynchronously.
+
+### Decision
+
+Release one Python application. Run FastAPI and Celery in separate processes so that slow matching jobs stay outside the HTTP request. Organize business logic by feature and share infrastructure configuration. Each process owns its connections and pools.
+
+The hybrid layout combines feature ownership with layers inside a module where useful. For example, keep offer acceptance rules in dispatch, SQL locking queries in its repository and HTTP parsing in its router. Add a repository when it isolates meaningful queries. A simple module can start with fewer files.
+
+### Module boundaries
+
+| Owner | Responsibility | Boundary |
+| --- | --- | --- |
+| Auth and users | Credentials, identities and role checks | Each feature checks access to its own resources. |
+| Orders and payments | Orders owns lifecycle transitions. Payments verifies and records provider events. | Payments exposes payment state. Orders decides whether acceptance is legal. |
+| Restaurants and riders | Pickup locations, rider capacity and presence | Dispatch requests candidate and capacity data through module interfaces. |
+| Dispatch | Matching, offers and assignments | The acceptance workflow owns the transaction across order, offer and rider checks. |
+| Tracking and support | Live updates, ETA and grounded answers | Read authorized order data through module interfaces. |
+
+FastAPI routes and Celery tasks call services. Services never import routers or tasks. Cross-module calls use the owning module’s public operations. Participating repositories share the workflow’s transaction and leave the commit to the caller. Keep feature rules out of shared configuration and infrastructure.
+
+### Alternatives and consequences
+
+| Option | What it simplifies | Cost for Tomato Live |
+| --- | --- | --- |
+| Global folders for routes, models and services | Fewer conventions at the start. The same database transactions remain possible. | Changing offer expiry spans unrelated directories and makes ownership harder to see. |
+| Feature modules with shared infrastructure (selected) | Keep matching and expiry rules together, reuse them across entry points and coordinate writes in PostgreSQL. | Shared releases and database resources couple modules. Review imports and cross-module writes to prevent bypassing business rules. |
+| Independently deployed services with separate stores | Isolate failures and release busy components independently. | Splitting orders, riders and assignments across stores would require a new consistency protocol or moving those decisions under one owner. |
+
+The strongest drawback is shared failure impact. Adding workers can exhaust database connections needed by the API. Bound worker concurrency and connection pools, then measure API latency, lock waits and queue age together during the simulator run.
+
+### When to revisit
+
+Consider extracting location ingestion if five-second pings repeatedly delay acceptance after tuning and separating worker resources. Consider a separate support service if provider outages still disrupt dispatch after isolating support tasks. Keep assignment and capacity checks together unless a replacement passes the same concurrency and crash-recovery tests.
+
+## Planned runtime
 
 ```mermaid
 flowchart TD
