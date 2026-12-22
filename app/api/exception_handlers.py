@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.api.middleware import _access_fields
 from app.core.exceptions import (
     ApplicationError,
     AuthenticationError,
@@ -109,12 +110,23 @@ def _log_failure(
     failure: Exception | None,
     validation_count: int | None,
 ) -> None:
+    lifecycle = request.scope.get("state", {}).get("http_lifecycle")
+    timing = {}
+    if lifecycle is not None:
+        lifecycle["failure_logged"] = True
+        timing = _access_fields(request.scope)
+        # The outer handler owns pre-start failures; no start has been observed.
+        timing.pop("status_code")
+        timing.pop("request_id")
+        timing.pop("method")
+        timing.pop("route")
     log = logger.bind(
         error_code=code,
         status_code=int(status),
         request_id=request_id,
         method=request.method,
         route=getattr(request.scope.get("route"), "path", "unmatched"),
+        **timing,
     )
     if failure is not None:
         log.error("http.unhandled_exception", exc_info=failure)
@@ -165,6 +177,15 @@ def _response(
 
 
 async def _unexpected(request: Request, exc: Exception) -> Response:
+    lifecycle = request.scope.get("state", {}).get("http_lifecycle")
+    if lifecycle is not None:
+        if lifecycle.get("outcome") == "disconnected":
+            # No replacement response can be delivered on a failed transport.
+            raise exc
+        if lifecycle["response_started"]:
+            # The middleware logged the actual status. ServerErrorMiddleware
+            # discards this return value after startup and re-raises the error.
+            return Response(status_code=lifecycle["status_code"])
     return _response(request, HTTPStatus.INTERNAL_SERVER_ERROR, *_INTERNAL, failure=exc)
 
 
