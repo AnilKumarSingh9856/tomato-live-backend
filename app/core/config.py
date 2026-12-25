@@ -85,6 +85,37 @@ class DatabaseSettings(BaseModel):
         return value
 
 
+class AuthSettings(BaseModel):
+    """Authentication and access token configuration."""
+
+    model_config = ConfigDict(
+        frozen=True,
+        extra="forbid",
+        hide_input_in_errors=True,
+    )
+
+    secret_key: SecretStr
+    algorithm: Literal["HS256"] = "HS256"
+
+    access_token_expire_minutes: int = Field(
+        default=30,
+        ge=1,
+        le=60,
+    )
+
+    issuer: str = "tomato-live"
+    audience: str = "tomato-live-api"
+
+    @field_validator("secret_key")
+    @classmethod
+    def validate_secret_key(cls, value: SecretStr) -> SecretStr:
+        """Require a sufficiently long signing secret."""
+        if len(value.get_secret_value().encode("utf-8")) < 32:
+            raise ValueError("JWT secret key must contain at least 32 bytes")
+
+        return value
+
+
 class Settings(BaseSettings):
     """Read nested settings from the environment and project dotenv file."""
 
@@ -100,7 +131,7 @@ class Settings(BaseSettings):
 
     app: AppSettings = Field(default_factory=AppSettings)
     database: DatabaseSettings
-
+    auth: AuthSettings
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
