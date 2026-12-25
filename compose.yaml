@@ -1,0 +1,25 @@
+services:
+  postgres:
+    image: postgres:18
+    container_name: tomato-live-postgres
+    restart: no
+
+    environment:
+      POSTGRES_USER: tomato
+      POSTGRES_PASSWORD: tomato_dev_password
+      POSTGRES_DB: tomato_live
+
+    ports:
+      - "127.0.0.1:5432:5432"
+
+    volumes:
+      - postgres_data:/var/lib/postgresql
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tomato -d tomato_live"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
